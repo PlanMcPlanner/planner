@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Capacity Planner</title>
+<meta name="description" content="Allocate time to the areas of your life first, then decide which tasks fill it.">
+<meta name="theme-color" content="#162026">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script src="config.js" onerror="window.PLANNER_CONFIG=window.PLANNER_CONFIG||{}"></script>
+<style>
+/* Layout: a two-pane workbench. Task ledger (Category → Project → Task) on the left, the week drawn to scale on the right; one minute = one pixel. */
+:root{
+  color-scheme:light;
+  --bg:#EDF0F1; --surface:#FAFBFB; --surface-2:#E2E7E9; --ink:#162026; --muted:#5A6970; --line:#D2D9DC; --line-soft:#E4E9EB;
+  --accent:#2346C8; --accent-ink:#FFFFFF; --danger:#B3261E; --ok:#2E7D4F; --now:#D9452B; --hatch:rgba(22,32,38,.07); --shadow:0 8px 28px rgba(22,32,38,.16);
+  --f-display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
+  --f-body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1417; --surface:#151C20; --surface-2:#1E272C; --ink:#E3E9EB; --muted:#91A1A8; --line:#29343A; --line-soft:#20292E;
+  --accent:#8EA4FF; --accent-ink:#0F1417; --danger:#FF8A80; --ok:#7FD3A0; --now:#FF7A5C; --hatch:rgba(227,233,235,.06); --shadow:0 8px 28px rgba(0,0,0,.5); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1417; --surface:#151C20; --surface-2:#1E272C; --ink:#E3E9EB; --muted:#91A1A8; --line:#29343A; --line-soft:#20292E;
+  --accent:#8EA4FF; --accent-ink:#0F1417; --danger:#FF8A80; --ok:#7FD3A0; --now:#FF7A5C; --hatch:rgba(227,233,235,.06); --shadow:0 8px 28px rgba(0,0,0,.5); color-scheme:dark}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.4;overflow:hidden}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+
+.app{height:100%;display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.top{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.brand{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:-.01em;margin:0;white-space:nowrap}
+.weeknav{display:flex;align-items:center;gap:6px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px;line-height:1.1}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.icon{width:32px;padding:6px 0;text-align:center}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:var(--surface)}
+.wk{font-family:var(--f-display);font-weight:500;font-size:15px;white-space:nowrap;min-width:0}
+.wk small{font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:.04em;margin-right:6px}
+.spacer{flex:1}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--surface);font-size:12px;white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.pill.ok i{background:var(--ok)}
+.pill.warn{border-color:var(--danger);color:var(--danger)}
+.pill.warn i{background:var(--danger)}
+.pill.busy i{background:var(--accent);animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.3}}
+button.pill:hover{background:var(--surface-2)}
+#tasksBtn{display:none}
+
+.bstrip{display:flex;flex-direction:column;gap:6px;width:100%;order:9}
+.bbar{display:flex;height:12px;border-radius:3px;overflow:hidden;background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px);border:1px solid var(--line)}
+.bseg{height:100%;background:var(--c);position:relative}
+.bseg i{position:absolute;inset:0;background:var(--surface);opacity:.55}
+.blegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
+.blegend b{color:var(--ink);font-weight:600}
+.blegend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:8px;height:8px;border-radius:2px;background:var(--c);display:inline-block}
+
+#side{border-right:1px solid var(--line);background:var(--surface);overflow:auto;min-height:0;display:flex;flex-direction:column}
+.side-h{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 6px;gap:8px}
+.side-h h2{font-family:var(--f-display);font-weight:500;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
+#tree{padding:4px 8px 24px;display:flex;flex-direction:column;gap:6px}
+.cat{border-radius:10px;padding:4px 4px 6px}
+.cat-h{display:flex;align-items:center;gap:6px;padding:6px 4px}
+.cat-name{font-family:var(--f-display);font-weight:700;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cat-hrs{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:3px;background:var(--c);flex:none}
+.tw{border:0;background:none;width:20px;height:20px;padding:0;color:var(--muted);border-radius:4px;flex:none;transition:transform .12s}
+.tw[aria-expanded="true"]{transform:rotate(90deg)}
+.proj{margin-left:14px;border-left:1px solid var(--line);padding-left:8px;margin-bottom:4px}
+.proj-h{display:flex;align-items:center;gap:4px;padding:3px 0}
+.proj-name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cnt{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.task{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.task:hover{background:var(--surface-2)}
+.task input{margin:0;flex:none;accent-color:var(--c)}
+.t-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.t-meta{font-family:var(--f-mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
+.task.planned .t-title{color:var(--muted)}
+.task.carried .t-meta{color:var(--now)}
+.task.done .t-title{text-decoration:line-through;color:var(--muted)}
+.x{border:0;background:none;color:var(--muted);opacity:0;padding:0 4px;font-size:16px;line-height:1}
+.task:hover .x,.task:focus-within .x{opacity:1}
+@media (hover:none){.x{opacity:.6}}
+.add{width:100%;border:1px dashed transparent;background:none;border-radius:6px;padding:5px 6px;color:var(--muted)}
+.add:hover{border-color:var(--line)}
+.add:focus{border-color:var(--accent);border-style:solid;color:var(--ink);background:var(--surface);outline:none}
+.add.p{margin-left:14px;width:calc(100% - 14px)}
+.rn{flex:1;min-width:0;border:1px solid var(--accent);border-radius:6px;padding:3px 6px;background:var(--surface)}
+.mini{border:0;background:none;color:var(--muted);font-size:12px;padding:2px 4px;border-radius:4px}
+.mini:hover{color:var(--ink);background:var(--surface-2)}
+.mini.danger{color:var(--danger)}
+.confirm{margin:4px 0 6px 14px;padding:8px;border-radius:8px;background:var(--surface-2);font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.confirm p{margin:0;width:100%}
+.side-foot{margin-top:auto;padding:10px 14px 14px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+.side-foot label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.empty{padding:16px;color:var(--muted);font-size:13px}
+
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.brushbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+.brushbar .lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.brush{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px 4px 8px;font-size:13px}
+.brush[aria-pressed="true"]{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c);background:color-mix(in srgb,var(--c) 14%,var(--surface));font-weight:600}
+.hint{font-size:12px;color:var(--muted);margin-left:auto}
+.daytabs{display:none;gap:4px;padding:8px 16px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.daytab{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:4px 8px;font-size:12px;text-align:center;flex:1;min-width:42px}
+.daytab b{display:block;font-family:var(--f-display);font-size:15px}
+.daytab[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.daytab.today b{color:var(--now)}
+.daytab[aria-pressed="true"].today b{color:inherit}
+
+#gridwrap{flex:1;overflow:auto;min-height:0;position:relative}
+.g{display:grid;min-width:max-content}
+.ghead{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 6px 6px;min-height:52px}
+.ghead.corner{left:0;z-index:6}
+.dh{display:flex;align-items:baseline;gap:6px}
+.dh .dn{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dh .dd{font-family:var(--f-display);font-weight:700;font-size:18px}
+.dh .dhrs{margin-left:auto;font-family:var(--f-mono);font-size:10.5px;color:var(--muted)}
+.ghead.today .dd{color:var(--now)}
+.allday{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.ad{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gutter{position:sticky;left:0;z-index:4;background:var(--bg);border-right:1px solid var(--line)}
+.hl{position:absolute;right:6px;font-family:var(--f-mono);font-size:10.5px;color:var(--muted);transform:translateY(-50%)}
+.col{position:relative;border-right:1px solid var(--line-soft);
+  background-image:linear-gradient(to bottom,var(--line) 0 1px,transparent 1px),linear-gradient(to bottom,var(--line-soft) 0 1px,transparent 1px);
+  background-size:100% 60px,100% 30px;touch-action:pan-y;cursor:crosshair}
+.col.past{background-color:color-mix(in srgb,var(--surface-2) 45%,transparent)}
+.gev{position:absolute;left:3px;right:3px;border-radius:5px;background:repeating-linear-gradient(135deg,var(--hatch) 0 5px,transparent 5px 10px),var(--surface);border:1px dashed var(--line);font-size:11px;color:var(--muted);padding:2px 6px;overflow:hidden;pointer-events:none;z-index:1}
+.gev b{font-weight:500;color:var(--ink)}
+.now{position:absolute;left:0;right:0;height:2px;background:var(--now);z-index:3;pointer-events:none}
+.now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--now)}
+
+.blk{position:absolute;left:5px;right:5px;border-radius:7px;z-index:2;overflow:hidden;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  background:color-mix(in srgb,var(--c) 17%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 55%,var(--surface));
+  display:flex;flex-direction:column;padding:4px 6px 8px;gap:3px;transition:box-shadow .12s}
+.blk:hover{box-shadow:0 2px 10px color-mix(in srgb,var(--c) 30%,transparent)}
+.blk.sel{box-shadow:0 0 0 2px var(--c)}
+.blk.past{opacity:.72}
+.blk.lift{opacity:.3}
+.blk.crowded{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 10%,transparent) 0 6px,transparent 6px 12px),color-mix(in srgb,var(--c) 24%,var(--surface))}
+.blk.ok{box-shadow:0 0 0 2px var(--c),0 6px 18px color-mix(in srgb,var(--c) 35%,transparent)}
+.blk.no{box-shadow:0 0 0 2px var(--danger)}
+.blk-h{display:flex;align-items:baseline;gap:6px;min-width:0}
+.blk-n{flex:none;max-width:100%;font-family:var(--f-display);font-weight:700;font-size:13px;color:color-mix(in srgb,var(--c) 70%,var(--ink));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blk-t{min-width:0;font-family:var(--f-mono);font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blk.tiny{padding:0 6px;justify-content:center}
+.blk.tiny .blk-n{font-size:10.5px}
+.blk.tiny .blk-t{display:none}
+.chip{display:block;font-size:12px;line-height:1.25;padding:3px 6px;border-radius:5px;background:var(--surface);border:1px solid color-mix(in srgb,var(--c) 35%,var(--surface));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:grab}
+.chip.done{text-decoration:line-through;color:var(--muted)}
+.more{font-size:11px;color:var(--muted);padding-left:2px}
+.rs{position:absolute;left:0;right:0;bottom:0;height:8px;cursor:ns-resize}
+.rs::after{content:"";position:absolute;left:50%;bottom:2px;width:24px;height:3px;margin-left:-12px;border-radius:2px;background:color-mix(in srgb,var(--c) 50%,transparent);opacity:0;transition:opacity .12s}
+.blk:hover .rs::after{opacity:1}
+@media (hover:none){.rs{height:14px}.rs::after{opacity:1}}
+#pv{position:absolute;left:5px;right:5px;border-radius:7px;z-index:4;pointer-events:none;border:2px dashed var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);font-family:var(--f-mono);font-size:10.5px;padding:3px 6px;color:var(--ink)}
+#ghost{position:fixed;z-index:50;pointer-events:none;padding:5px 10px;border-radius:6px;background:var(--surface);border:1px solid var(--c);box-shadow:var(--shadow);font-size:13px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translate(-50%,-120%)}
+body.dragging,body.dragging *{cursor:grabbing!important}
+
+.sheet{position:fixed;top:72px;right:16px;width:360px;max-height:calc(100% - 96px);overflow:auto;z-index:30;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:14px 16px 16px}
+.pn-h{display:flex;align-items:center;gap:8px}
+.pn-h h3{font-family:var(--f-display);font-weight:700;font-size:20px;margin:0;flex:1;color:color-mix(in srgb,var(--c,var(--ink)) 70%,var(--ink))}
+.pn-time{display:flex;align-items:center;gap:6px;margin:8px 0 4px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.pn-time input,.field input{border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:var(--surface);font-family:var(--f-mono);font-size:12px}
+.pn-cats{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.pn-cats .brush{font-size:12px;padding:3px 8px 3px 6px}
+.pn-sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 0 6px}
+.pn-list{display:flex;flex-direction:column;gap:2px}
+.pn-row{display:flex;align-items:center;gap:8px;padding:5px 4px;border-radius:6px}
+.pn-row:hover{background:var(--surface-2)}
+.pn-row input{accent-color:var(--c);margin:0}
+.pn-row .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.pn-row.done .t{text-decoration:line-through;color:var(--muted)}
+.pn-row .pj{font-size:11px;color:var(--muted)}
+.pn-empty{font-size:13px;color:var(--muted);padding:4px}
+.pn-foot{display:flex;gap:8px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.note{font-size:12.5px;color:var(--muted);margin:6px 0;max-width:60ch}
+.note.err{color:var(--danger)}
+.field{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.field label{font-size:12px;color:var(--muted)}
+.field input{width:100%;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chk{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0;cursor:pointer}
+
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--surface);padding:8px 14px;border-radius:8px;font-size:13px;box-shadow:var(--shadow);max-width:calc(100% - 32px)}
+
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  #tasksBtn{display:inline-block}
+  #side{position:fixed;top:0;bottom:0;left:0;width:min(88vw,340px);z-index:40;box-shadow:var(--shadow);transform:translateX(-105%);transition:transform .2s;padding-top:env(safe-area-inset-top,0px)}
+  #side.open{transform:none}
+  #closeSide{display:inline-block!important}
+  .daytabs{display:flex}
+  .hint{display:none}
+  .sheet{left:0;right:0;top:auto;bottom:0;width:auto;max-height:78%;border-radius:14px 14px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+  .top{padding:10px 16px;gap:8px 10px}
+  .brand{font-size:17px}
+  .wk small{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <button class="btn" id="tasksBtn" aria-controls="side">Tasks</button>
+    <h1 class="brand">Capacity Planner</h1>
+    <div class="weeknav">
+      <button class="btn icon" id="prevW" aria-label="Previous week">‹</button>
+      <button class="btn" id="todayW">This week</button>
+      <button class="btn icon" id="nextW" aria-label="Next week">›</button>
+    </div>
+    <div class="wk" id="wkLabel"></div>
+    <div class="spacer"></div>
+    <div class="status"><button class="pill" id="syncPill" title="Sync and settings"><i></i><span>Saved on this device</span></button><button class="btn" id="settingsBtn">Settings</button></div>
+    <div class="bstrip" id="budget"></div>
+  </header>
+
+  <aside id="side" aria-label="Projects and tasks">
+    <div class="side-h"><h2>Projects &amp; tasks</h2><button class="mini" id="closeSide" style="display:none">Close</button></div>
+    <div id="tree"></div>
+    <div class="side-foot"><label><input type="checkbox" id="showDone"> Show finished tasks</label></div>
+  </aside>
+
+  <main>
+    <div class="brushbar" id="brushbar"></div>
+    <div class="daytabs" id="daytabs"></div>
+    <div id="gridwrap"></div>
+  </main>
+</div>
+<div id="panel" class="sheet" hidden></div>
+<div id="settings" class="sheet" hidden></div>
+<div id="toast" hidden></div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<script>
+(function(){
+"use strict";
+/* ================= constants & helpers ================= */
+const START=7*60, END=22*60, SNAP=15, PXM=1;
+const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const PALETTE=[{hex:"#3F5BD0",g:"9"},{hex:"#C2477A",g:"4"},{hex:"#B8860B",g:"5"},{hex:"#2E8B57",g:"10"},{hex:"#7B4FC9",g:"3"},{hex:"#2C8C99",g:"7"},{hex:"#D0602F",g:"6"},{hex:"#6B7280",g:"8"}];
+const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"}catch(e){return "UTC"}})();
+const SCOPES="https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly";
+const DATA_FILE="capacity-planner.json";
+const TOMBSTONE_DAYS=90;
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const fmt=m=>pad(Math.floor(m/60))+":"+pad(m%60);
+const fmtH=m=>{if(!m)return "0h";if(m<60)return m+"m";const h=m/60;return (Number.isInteger(h)?h:h.toFixed(1).replace(/\.0$/,""))+"h"};
+const keyOf=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const parseKey=k=>{const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const mondayOf=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return addDays(x,-((x.getDay()+6)%7))};
+const isoWeek=d=>{const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y)/864e5+1)/7)};
+const snap=m=>Math.round(m/SNAP)*SNAP;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const hhmm=d=>fmt(d.getHours()*60+d.getMinutes());
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const rid=()=>{const a=new Uint8Array(9);crypto.getRandomValues(a);return Array.from(a,b=>(b%36).toString(36)).join("")};
+function hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)}
+
+const DEV=ls.get("cp.device",null)||(()=>{const d=rid();ls.set("cp.device",d);return d})();
+
+/* ================= persistence (IndexedDB) ================= */
+const IDB={db:null,
+  open(){return new Promise((res)=>{try{const r=indexedDB.open("capacity-planner",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>{this.db=r.result;res(true)};r.onerror=()=>res(false)}catch(e){res(false)}})},
+  get(k){return new Promise(res=>{if(!this.db)return res(undefined);try{const r=this.db.transaction("kv").objectStore("kv").get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>res(undefined)}catch(e){res(undefined)}})},
+  set(k,v){return new Promise(res=>{if(!this.db)return res(false);try{const tx=this.db.transaction("kv","readwrite");tx.objectStore("kv").put(v,k);tx.oncomplete=()=>res(true);tx.onerror=()=>res(false)}catch(e){res(false)}})}
+};
+
+/* ================= record store ================= */
+// Every item is a flat record {id, t:'cat'|'proj'|'task'|'block'|'cfg', ...fields, u:updatedAt, v:deviceId, d?:deleted}
+const R=new Map();
+const S={cats:new Map(),projects:new Map(),tasks:new Map(),blocks:new Map(),cfg:{},
+  week:mondayOf(new Date()),dayIdx:(new Date().getDay()+6)%7,brush:ls.get("cp.brush",null),sel:null,
+  showDone:false,collapsed:new Set(ls.get("cp.collapsed",[])),renaming:null,confirm:null,blkConfirm:false,
+  showG:ls.get("cp.showG",true),gev:{key:null,events:[],at:0},settingsOpen:false};
+
+function seed(){
+  const cats=[["work","Work",0],["relationships","Relationships",1],["home","Home",2],["fitness","Fitness",3],["learning","Learning",4],["rest","Rest / Recovery",5]];
+  // u:1 so any real edit anywhere always wins over the starter data
+  for(const [id,name,i] of cats)R.set(id,{id,t:"cat",name,color:PALETTE[i].hex,gcalColor:PALETTE[i].g,order:i+1,u:1,v:"seed"});
+  R.set("insulation",{id:"insulation",t:"proj",categoryId:"home",name:"Insulation",order:1,u:1,v:"seed"});
+  [["t-stalazas","Atrast stalažas"],["t-prices","Check insulation prices"],["t-measure","Measure one section of the attic"]]
+    .forEach(([id,title],i)=>R.set(id,{id,t:"task",projectId:"insulation",title,done:false,blockId:null,order:i+1,u:1,v:"seed"}));
+}
+function reindex(){
+  const c=new Map(),p=new Map(),t=new Map(),b=new Map();let cfg={};
+  for(const r of R.values()){if(r.d)continue;
+    if(r.t==="cat")c.set(r.id,r);else if(r.t==="proj")p.set(r.id,r);else if(r.t==="task")t.set(r.id,r);else if(r.t==="block")b.set(r.id,r);else if(r.t==="cfg")cfg=r;}
+  S.cats=c;S.projects=p;S.tasks=t;S.blocks=b;S.cfg=cfg;
+}
+function stamp(old){return Math.max(Date.now(),(old&&old.u||0)+1)}
+function put(id,patch){const old=R.get(id);if(!old)return;R.set(id,{...old,...patch,u:stamp(old),v:DEV});changed()}
+function create(t,fields){const id=rid();R.set(id,{id,t,...fields,u:stamp(),v:DEV});changed();return id}
+function remove(id){const old=R.get(id);if(!old)return;const keep={id,t:old.t,d:true,u:stamp(old),v:DEV};if(old.t==="block"&&old.gid){keep.gid=old.gid;keep.date=old.date;keep.end=old.end}R.set(id,keep);changed()}
+let saveT=null;
+function changed(fromRemote){reindex();schedule();clearTimeout(saveT);saveT=setTimeout(persist,250);if(!fromRemote){Sync.soon();Backup.soon()}}
+async function persist(){await IDB.set("records",[...R.values()]);ls.set("cp.lastSave",Date.now())}
+function exportData(){prune();return {app:"capacity-planner",schema:1,exportedAt:new Date().toISOString(),records:[...R.values()]}}
+function prune(){const cut=Date.now()-TOMBSTONE_DAYS*864e5;for(const [id,r] of R)if(r.d&&r.u<cut&&!r.gid)R.delete(id)}
+/** Merge records from another copy. Newer `u` wins per record. Returns {took, gave}. */
+function merge(list){
+  let took=0;const seen=new Set();
+  for(const r of list||[]){
+    if(!r||typeof r.id!=="string"||typeof r.t!=="string"||typeof r.u!=="number")continue;
+    seen.add(r.id);const l=R.get(r.id);
+    if(!l||r.u>l.u||(r.u===l.u&&String(r.v)>String(l.v))){if(!l||JSON.stringify(l)!==JSON.stringify(r)){R.set(r.id,r);took++}}
+  }
+  let gave=0;const byId=new Map((list||[]).filter(r=>r&&r.id).map(r=>[r.id,r]));
+  for(const [id,l] of R){const r=byId.get(id);if(!r||l.u>r.u||(l.u===r.u&&String(l.v)>String(r.v)))gave++}
+  return {took,gave};
+}
+
+/* ================= derived ================= */
+const sortedCats=()=>[...S.cats.values()].sort((a,b)=>(a.order??0)-(b.order??0)||String(a.name).localeCompare(b.name));
+const projOf=cid=>[...S.projects.values()].filter(p=>p.categoryId===cid).sort((a,b)=>(a.order??0)-(b.order??0));
+const tasksOf=pid=>[...S.tasks.values()].filter(t=>t.projectId===pid).sort((a,b)=>(a.order??0)-(b.order??0));
+const catOfTask=t=>{const p=S.projects.get(t.projectId);return p?p.categoryId:null};
+const blockEnd=b=>{const d=parseKey(b.date);d.setMinutes(b.end);return d};
+const blockStartD=b=>{const d=parseKey(b.date);d.setMinutes(b.start);return d};
+const isPast=b=>blockEnd(b)<new Date();
+const blockTasks=id=>[...S.tasks.values()].filter(t=>t.blockId===id).sort((a,b)=>(a.assignedAt??0)-(b.assignedAt??0));
+function taskStatus(t){if(t.done)return "done";const b=t.blockId&&S.blocks.get(t.blockId);if(!b)return "open";return isPast(b)?"carried":"planned"}
+const weekKeys=()=>Array.from({length:7},(_,i)=>keyOf(addDays(S.week,i)));
+function weekBlocks(){const ks=new Set(weekKeys());return [...S.blocks.values()].filter(b=>ks.has(b.date))}
+function catColor(id){const c=S.cats.get(id);return c?c.color:"#6B7280"}
+function catName(id){const c=S.cats.get(id);return c?c.name:"Unsorted"}
+const mobile=()=>window.matchMedia("(max-width:760px)").matches;
+
+/* ================= mutations ================= */
+function createBlock(o){return create("block",{categoryId:o.categoryId,date:o.date,start:o.start,end:o.end,gid:null,gh:null})}
+function assignTask(tid,bid){const t=S.tasks.get(tid);if(!t||t.blockId===bid)return;put(tid,{blockId:bid,assignedAt:Date.now(),...(t.done?{done:false,doneAt:null}:{})})}
+function unassign(tid){const t=S.tasks.get(tid);if(t&&t.blockId)put(tid,{blockId:null})}
+function deleteBlock(bid){for(const t of blockTasks(bid))if(!t.done)put(t.id,{blockId:null});remove(bid);if(S.sel===bid)S.sel=null}
+function freeEnd(date,start,end,ignore){for(const b of S.blocks.values()){if(b.date!==date||b.id===ignore)continue;if(b.start>start&&b.start<end)end=b.start}return Math.max(end,start+SNAP)}
+function delProject(pid){for(const t of tasksOf(pid))remove(t.id);remove(pid)}
+function delCategory(cid){for(const p of projOf(cid))delProject(p.id);for(const b of [...S.blocks.values()].filter(b=>b.categoryId===cid))deleteBlock(b.id);remove(cid)}
+
+/* ================= toast & render ================= */
+let toastT=null;
+function toast(msg,ms){const el=$("#toast");el.textContent=msg;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,ms||3200)}
+let raf=0;
+function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render()})}
+function render(){
+  if(!S.brush||!S.cats.has(S.brush)){const c=sortedCats()[0];S.brush=c?c.id:null}
+  renderTop();renderBudget();renderTree();renderBrush();renderDayTabs();renderGrid();renderPanel();renderSettings();
+}
+
+function renderTop(){
+  const end=addDays(S.week,6);const same=S.week.getMonth()===end.getMonth();
+  $("#wkLabel").innerHTML=`<small>WEEK ${isoWeek(S.week)}</small>${S.week.getDate()}${same?"":" "+MONTHS[S.week.getMonth()]}–${end.getDate()} ${MONTHS[end.getMonth()]} ${end.getFullYear()}`;
+  const pill=$("#syncPill");const st=Google.status();
+  pill.className="pill "+st.cls;pill.querySelector("span").textContent=st.text;pill.title=st.title||"Sync and settings";
+}
+function renderBudget(){
+  const total=7*(END-START);const now=new Date();const per=new Map();
+  for(const b of weekBlocks()){const d=b.end-b.start;const e=per.get(b.categoryId)||{all:0,used:0};e.all+=d;
+    const s=blockStartD(b),en=blockEnd(b);if(en<=now)e.used+=d;else if(s<now)e.used+=Math.round((now-s)/6e4);per.set(b.categoryId,e)}
+  let planned=0,segs="",leg="";
+  for(const c of sortedCats()){const e=per.get(c.id);if(!e||!e.all)continue;planned+=e.all;
+    segs+=`<div class="bseg" style="--c:${c.color};width:${e.all/total*100}%" title="${esc(c.name)} ${fmtH(e.all)}"><i style="width:${e.used/e.all*100}%"></i></div>`;
+    leg+=`<span><i class="sw" style="--c:${c.color}"></i>${esc(c.name)} <b class="mono">${fmtH(e.all)}</b></span>`}
+  leg+=`<span>Unallocated <b class="mono">${fmtH(total-planned)}</b> of ${fmtH(total)} waking time (07–22)</span>`;
+  $("#budget").innerHTML=`<div class="bbar" role="img" aria-label="Planned ${fmtH(planned)} of ${fmtH(total)} this week">${segs}</div><div class="blegend">${leg}</div>`;
+}
+
+/* ================= tree ================= */
+let rendering=false;
+function renderTree(){
+  const el=$("#tree");
+  const a=document.activeElement;const fid=a&&el.contains(a)?a.id:null;const fval=fid&&a.value;const fsel=fid&&a.selectionStart;
+  const wb=weekBlocks();let h="";const cats=sortedCats();
+  if(!cats.length)h+=`<div class="empty">No categories yet. Add your first life area below, for example Work or Home.</div>`;
+  for(const c of cats){
+    const open=!S.collapsed.has("c:"+c.id);const hrs=wb.filter(b=>b.categoryId===c.id).reduce((s,b)=>s+b.end-b.start,0);
+    h+=`<section class="cat" style="--c:${c.color}"><div class="cat-h"><button class="tw" data-act="tog" data-key="c:${c.id}" aria-expanded="${open}" aria-label="Show ${esc(c.name)}">▸</button><span class="dot"></span>`;
+    if(S.renaming&&S.renaming.kind==="cat"&&S.renaming.id===c.id)h+=`<input class="rn" id="rn" value="${esc(c.name)}" aria-label="Category name"><button class="mini danger" data-act="askdel" data-kind="cat" data-id="${c.id}">Delete</button>`;
+    else h+=`<span class="cat-name" data-rn="cat" data-id="${c.id}" title="Double-click to rename">${esc(c.name)}</span><span class="cat-hrs">${fmtH(hrs)} this week</span>`;
+    h+=`</div>`;
+    if(S.confirm&&S.confirm.kind==="cat"&&S.confirm.id===c.id){const ps=projOf(c.id);const nt=ps.reduce((s,p)=>s+tasksOf(p.id).length,0);const nb=[...S.blocks.values()].filter(b=>b.categoryId===c.id).length;
+      h+=`<div class="confirm"><p>Delete ${esc(c.name)} with ${ps.length} project${ps.length===1?"":"s"}, ${nt} task${nt===1?"":"s"} and ${nb} block${nb===1?"":"s"}?</p><button class="btn danger" data-act="dodel">Delete</button><button class="btn" data-act="nodel">Cancel</button></div>`}
+    if(open){
+      for(const p of projOf(c.id)){
+        const popen=!S.collapsed.has("p:"+p.id);const ts=tasksOf(p.id);const openCount=ts.filter(t=>!t.done).length;
+        h+=`<div class="proj"><div class="proj-h"><button class="tw" data-act="tog" data-key="p:${p.id}" aria-expanded="${popen}" aria-label="Show ${esc(p.name)}">▸</button>`;
+        if(S.renaming&&S.renaming.kind==="proj"&&S.renaming.id===p.id)h+=`<input class="rn" id="rn" value="${esc(p.name)}" aria-label="Project name"><button class="mini danger" data-act="askdel" data-kind="proj" data-id="${p.id}">Delete</button>`;
+        else h+=`<span class="proj-name" data-rn="proj" data-id="${p.id}" title="Double-click to rename">${esc(p.name)}</span><span class="cnt">${openCount}</span>`;
+        h+=`</div>`;
+        if(S.confirm&&S.confirm.kind==="proj"&&S.confirm.id===p.id)h+=`<div class="confirm"><p>Delete ${esc(p.name)} and its ${ts.length} task${ts.length===1?"":"s"}?</p><button class="btn danger" data-act="dodel">Delete</button><button class="btn" data-act="nodel">Cancel</button></div>`;
+        if(popen){
+          for(const t of ts){const st=taskStatus(t);if(st==="done"&&!S.showDone)continue;
+            let meta="";if(st==="planned"){const b=S.blocks.get(t.blockId);const d=parseKey(b.date);meta=DAYS[(d.getDay()+6)%7]+" "+fmt(b.start)}else if(st==="carried")meta="carried over";
+            if(S.renaming&&S.renaming.kind==="task"&&S.renaming.id===t.id)h+=`<div class="task" style="cursor:default"><input class="rn" id="rn" value="${esc(t.title)}" aria-label="Task name"></div>`;
+            else h+=`<div class="task ${st}" data-task="${t.id}"><input type="checkbox" id="dn-${t.id}" data-act="done" data-id="${t.id}" ${t.done?"checked":""} aria-label="Mark ${esc(t.title)} finished"><span class="t-title" data-rn="task" data-id="${t.id}">${esc(t.title)}</span><span class="t-meta">${meta}</span><button class="x" data-act="deltask" data-id="${t.id}" aria-label="Delete task ${esc(t.title)}">×</button></div>`}
+          h+=`<input class="add" id="add-t-${p.id}" data-add="task" data-id="${p.id}" placeholder="+ Add task" aria-label="Add task to ${esc(p.name)}" enterkeyhint="done">`;
+        }
+        h+=`</div>`;
+      }
+      h+=`<input class="add p" id="add-p-${c.id}" data-add="proj" data-id="${c.id}" placeholder="+ Add project" aria-label="Add project to ${esc(c.name)}" enterkeyhint="done">`;
+    }
+    h+=`</section>`;
+  }
+  h+=`<input class="add" id="add-c" data-add="cat" placeholder="+ Add category" aria-label="Add category" enterkeyhint="done">`;
+  rendering=true;el.innerHTML=h;rendering=false;
+  if(fid){const n=document.getElementById(fid);if(n){n.focus();if(fval!=null&&fid!=="rn"){n.value=fval;try{n.setSelectionRange(fsel,fsel)}catch(e){}}}}
+  else if(S.renaming){const n=$("#rn");if(n){n.focus();n.select()}}
+}
+const tree=$("#tree");
+tree.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act]");if(!b)return;const act=b.dataset.act;
+  if(act==="tog"){const k=b.dataset.key;S.collapsed.has(k)?S.collapsed.delete(k):S.collapsed.add(k);ls.set("cp.collapsed",[...S.collapsed]);renderTree()}
+  else if(act==="done"){const t=S.tasks.get(b.dataset.id);if(t)put(t.id,{done:b.checked,doneAt:b.checked?Date.now():null})}
+  else if(act==="deltask"){const t=S.tasks.get(b.dataset.id);if(t){remove(t.id);toast(`Deleted “${t.title}”`)}}
+  else if(act==="askdel"){e.preventDefault();S.confirm={kind:b.dataset.kind,id:b.dataset.id};S.renaming=null;renderTree()}
+  else if(act==="nodel"){S.confirm=null;renderTree()}
+  else if(act==="dodel"){const c=S.confirm;S.confirm=null;if(c.kind==="proj")delProject(c.id);else delCategory(c.id)}
+});
+tree.addEventListener("mousedown",e=>{if(e.target.closest('[data-act="askdel"]'))e.preventDefault()});
+tree.addEventListener("dblclick",e=>{const n=e.target.closest("[data-rn]");if(!n)return;S.renaming={kind:n.dataset.rn,id:n.dataset.id};S.confirm=null;renderTree()});
+tree.addEventListener("keydown",e=>{
+  const t=e.target;
+  if(t.id==="rn"){if(e.key==="Enter"){e.preventDefault();saveRename(t.value)}else if(e.key==="Escape"){S.renaming=null;renderTree()}return}
+  if(t.dataset.add&&e.key==="Enter"){e.preventDefault();const v=t.value.trim();if(!v)return;t.value="";addItem(t.dataset.add,t.dataset.id,v)}
+});
+tree.addEventListener("focusout",e=>{if(rendering)return;if(e.target.id==="rn"&&S.renaming)saveRename(e.target.value)});
+function saveRename(v){
+  const r=S.renaming;if(!r)return;S.renaming=null;v=v.trim();
+  const map=r.kind==="cat"?S.cats:r.kind==="proj"?S.projects:S.tasks;const f=r.kind==="task"?"title":"name";const cur=map.get(r.id);
+  if(v&&cur&&cur[f]!==v)put(r.id,{[f]:v});else renderTree();
+}
+function addItem(kind,id,v){
+  if(kind==="task")create("task",{projectId:id,title:v,done:false,blockId:null,order:Date.now()});
+  else if(kind==="proj")create("proj",{categoryId:id,name:v,order:Date.now()});
+  else if(kind==="cat"){const used=new Set(sortedCats().map(c=>c.color));const pal=PALETTE.find(p=>!used.has(p.hex))||PALETTE[S.cats.size%PALETTE.length];create("cat",{name:v,color:pal.hex,gcalColor:pal.g,order:Date.now()})}
+}
+$("#showDone").addEventListener("change",e=>{S.showDone=e.target.checked;renderTree()});
+
+/* ================= brush & day tabs ================= */
+function renderBrush(){
+  $("#brushbar").innerHTML=`<span class="lbl">Paint time as</span>`+sortedCats().map(c=>`<button class="brush" style="--c:${c.color}" data-brush="${c.id}" aria-pressed="${S.brush===c.id}"><i class="sw"></i>${esc(c.name)}</button>`).join("")+`<span class="hint">Drag on empty time to block it out · drop tasks onto blocks</span>`;
+}
+$("#brushbar").addEventListener("click",e=>{const b=e.target.closest("[data-brush]");if(!b)return;S.brush=b.dataset.brush;ls.set("cp.brush",S.brush);renderBrush()});
+function renderDayTabs(){
+  const tk=keyOf(new Date());const wb=weekBlocks();
+  $("#daytabs").innerHTML=weekKeys().map((k,i)=>{const d=parseKey(k);const m=wb.filter(b=>b.date===k).reduce((s,b)=>s+b.end-b.start,0);
+    return `<button class="daytab ${k===tk?"today":""}" data-day="${i}" aria-pressed="${S.dayIdx===i}">${DAYS[i]}<b>${d.getDate()}</b><span class="mono" style="font-size:10px">${m?fmtH(m):"·"}</span></button>`}).join("");
+}
+$("#daytabs").addEventListener("click",e=>{const b=e.target.closest("[data-day]");if(!b)return;S.dayIdx=+b.dataset.day;render()});
+
+/* ================= grid ================= */
+let gridBuilt=false;
+function renderGrid(){
+  if(D.active){D.deferred=true;return}
+  const wrap=$("#gridwrap");const sTop=wrap.scrollTop,sLeft=wrap.scrollLeft;
+  const keys=weekKeys();const idxs=mobile()?[S.dayIdx]:[0,1,2,3,4,5,6];
+  const tk=keyOf(new Date());const now=new Date();const nowMin=now.getHours()*60+now.getMinutes();const H=(END-START)*PXM;
+  const gev=S.showG&&S.gev.key===keys[0]?S.gev.events:[];const wb=weekBlocks();
+  let h=`<div class="g" style="grid-template-columns:52px repeat(${idxs.length},minmax(${mobile()?"0":"118px"},1fr))"><div class="ghead corner gutter"></div>`;
+  for(const i of idxs){const k=keys[i];const d=parseKey(k);const m=wb.filter(b=>b.date===k).reduce((s,b)=>s+b.end-b.start,0);
+    const ads=gev.filter(ev=>ev.allDay&&ev.dates.includes(k));
+    h+=`<div class="ghead ${k===tk?"today":""}"><div class="dh"><span class="dn">${DAYS[i]}</span><span class="dd">${d.getDate()}</span><span class="dhrs">${m?fmtH(m):""}</span></div>${ads.length?`<div class="allday">${ads.map(a=>`<div class="ad" title="${esc(a.summary)}">${esc(a.summary)}</div>`).join("")}</div>`:""}</div>`}
+  h+=`<div class="gutter" style="position:sticky;height:${H}px">`;for(let m=START+60;m<END;m+=60)h+=`<span class="hl" style="top:${(m-START)*PXM}px">${fmt(m)}</span>`;h+=`</div>`;
+  for(const i of idxs){const k=keys[i];
+    h+=`<div class="col ${k<tk?"past":""}" data-date="${k}" style="height:${H}px">`;
+    for(const ev of gev){if(ev.allDay)continue;for(const seg of ev.segs){if(seg.date!==k)continue;const s=clamp(seg.s,START,END),e=clamp(seg.e,START,END);if(e-s<5)continue;
+      h+=`<div class="gev" style="top:${(s-START)*PXM}px;height:${(e-s)*PXM-2}px" title="${esc(ev.summary)}"><b>${esc(ev.summary||"Busy")}</b> <span class="mono">${fmt(seg.s)}</span></div>`}}
+    for(const b of wb.filter(b=>b.date===k).sort((a,b)=>a.start-b.start))h+=blockHTML(b);
+    if(k===tk&&nowMin>START&&nowMin<END)h+=`<div class="now" style="top:${(nowMin-START)*PXM}px"></div>`;
+    h+=`</div>`}
+  h+=`</div>`;wrap.innerHTML=h;
+  if(!gridBuilt){gridBuilt=true;wrap.scrollTop=60*PXM}else{wrap.scrollTop=sTop;wrap.scrollLeft=sLeft}
+}
+function blockHTML(b){
+  const ts=blockTasks(b.id);const dur=b.end-b.start;const hpx=dur*PXM;const tiny=hpx<40;
+  const cap=Math.max(2,Math.floor(dur/60*1.5));const crowded=ts.filter(t=>!t.done).length>cap;
+  let chips="";
+  if(!tiny){const fit=Math.max(0,Math.floor((hpx-30)/24));const show=ts.length>fit?Math.max(0,fit-1):ts.length;
+    chips=ts.slice(0,show).map(t=>`<span class="chip ${t.done?"done":""}" data-chip="${t.id}" title="${esc(t.title)}">${esc(t.title)}</span>`).join("");
+    if(ts.length>show)chips+=`<span class="more">+${ts.length-show} more</span>`}
+  const label=tiny?`${esc(catName(b.categoryId))}${ts.length?" · "+ts.length:""}`:esc(catName(b.categoryId));
+  return `<div class="blk ${tiny?"tiny":""} ${crowded?"crowded":""} ${isPast(b)?"past":""} ${S.sel===b.id?"sel":""}" data-block="${b.id}" style="--c:${catColor(b.categoryId)};top:${(b.start-START)*PXM}px;height:${hpx-2}px" title="${esc(catName(b.categoryId))} ${fmt(b.start)}–${fmt(b.end)}${crowded?" · this block looks crowded":""}"><div class="blk-h"><span class="blk-n">${label}</span><span class="blk-t">${fmt(b.start)}–${fmt(b.end)} · ${fmtH(dur)}</span></div>${chips}<div class="rs" data-rs></div></div>`;
+}
+
+/* ================= drag engine ================= */
+const D={p:null,active:false,kind:null,data:null,timer:null,deferred:false,ghost:null,pv:null};
+function begin(e,kind,data){
+  if(e.button>0)return;
+  D.p={x:e.clientX,y:e.clientY,id:e.pointerId,type:e.pointerType};D.kind=kind;D.data=data;D.active=false;
+  if(e.pointerType!=="mouse"){clearTimeout(D.timer);D.timer=setTimeout(()=>{if(D.p&&!D.active)activate(D.p.x,D.p.y)},380)}
+}
+function activate(x,y){
+  D.active=true;document.body.classList.add("dragging");
+  if(navigator.vibrate&&D.p&&D.p.type==="touch")try{navigator.vibrate(12)}catch(e){}
+  if(D.kind==="task"){const t=S.tasks.get(D.data.tid);if(!t){reset();return}
+    const g=document.createElement("div");g.id="ghost";g.textContent=t.title;g.style.setProperty("--c",catColor(catOfTask(t)));document.body.appendChild(g);D.ghost=g;
+    if(mobile())$("#side").classList.remove("open")}
+  if(D.kind==="move"){const el=document.querySelector(`[data-block="${D.data.bid}"]`);if(el)el.classList.add("lift")}
+  update(x,y);
+}
+function pvIn(col,s,e,color,text){if(!D.pv){D.pv=document.createElement("div");D.pv.id="pv"}if(D.pv.parentNode!==col)col.appendChild(D.pv);D.pv.style.setProperty("--c",color);D.pv.style.top=(s-START)*PXM+"px";D.pv.style.height=(e-s)*PXM-2+"px";D.pv.textContent=text}
+function pvOff(){if(D.pv&&D.pv.parentNode)D.pv.remove()}
+function minAt(col,y){const r=col.getBoundingClientRect();return clamp(START+(y-r.top)/PXM,START,END)}
+function hit(x,y){const el=document.elementFromPoint(x,y);return{el,blk:el&&el.closest(".blk"),col:el&&el.closest(".col"),side:el&&el.closest("#side")}}
+function clearHi(){document.querySelectorAll(".blk.ok,.blk.no").forEach(n=>n.classList.remove("ok","no"))}
+function autoscroll(y){const w=$("#gridwrap").getBoundingClientRect();if(y<w.top+70)$("#gridwrap").scrollTop-=12;else if(y>w.bottom-40)$("#gridwrap").scrollTop+=12}
+function update(x,y){
+  if(D.kind==="task"){D.ghost.style.left=x+"px";D.ghost.style.top=y+"px";clearHi();const h=hit(x,y);const t=S.tasks.get(D.data.tid);const cid=catOfTask(t);
+    if(h.blk){const b=S.blocks.get(h.blk.dataset.block);h.blk.classList.add(b&&b.categoryId===cid?"ok":"no");pvOff()}
+    else if(h.col){const s=Math.floor(minAt(h.col,y)/SNAP)*SNAP;const e=freeEnd(h.col.dataset.date,s,Math.min(s+120,END));pvIn(h.col,s,e,catColor(cid),`New ${catName(cid)} block · ${fmt(s)}–${fmt(e)}`)}
+    else pvOff();autoscroll(y)}
+  else if(D.kind==="paint"){const col=document.querySelector(`.col[data-date="${D.data.date}"]`);if(!col)return;
+    const a=D.data.start,m=Math.floor(minAt(col,y)/SNAP)*SNAP;const s=Math.min(a,m);D.data.s=s;D.data.e=Math.min(Math.max(a,m)+SNAP,END);
+    pvIn(col,s,D.data.e,catColor(S.brush),`${catName(S.brush)} · ${fmt(s)}–${fmt(D.data.e)} · ${fmtH(D.data.e-s)}`);autoscroll(y)}
+  else if(D.kind==="move"){const b=S.blocks.get(D.data.bid);if(!b)return;const h=hit(x,y);const col=h.col||document.querySelector(`.col[data-date="${D.data.date||b.date}"]`);if(!col)return;
+    const dur=b.end-b.start;let s=snap(minAt(col,y)-D.data.off);s=clamp(s,START,END-dur);D.data.date=col.dataset.date;D.data.s=s;pvIn(col,s,s+dur,catColor(b.categoryId),`${fmt(s)}–${fmt(s+dur)}`);autoscroll(y)}
+  else if(D.kind==="resize"){const b=S.blocks.get(D.data.bid);const el=document.querySelector(`[data-block="${D.data.bid}"]`);const col=el&&el.closest(".col");if(!b||!col)return;
+    let e=snap(minAt(col,y));e=clamp(e,b.start+SNAP,END);D.data.e=e;el.style.height=(e-b.start)*PXM-2+"px";const t=el.querySelector(".blk-t");if(t)t.textContent=`${fmt(b.start)}–${fmt(e)} · ${fmtH(e-b.start)}`;autoscroll(y)}
+}
+function finish(x,y){
+  const kind=D.kind,data=D.data;const h=hit(x,y);
+  if(kind==="task"){const t=S.tasks.get(data.tid);if(!t)return;const cid=catOfTask(t);
+    if(h.blk){const b=S.blocks.get(h.blk.dataset.block);if(!b)return;if(b.categoryId!==cid){toast(`${catName(cid)} tasks go into ${catName(cid)} blocks.`);return}assignTask(t.id,b.id)}
+    else if(h.col){const s=Math.floor(minAt(h.col,y)/SNAP)*SNAP;const date=h.col.dataset.date;const e=freeEnd(date,s,Math.min(s+120,END));if(e-s<SNAP)return;assignTask(t.id,createBlock({categoryId:cid,date,start:s,end:e}))}
+    else if(h.side&&data.from)unassign(t.id)}
+  else if(kind==="paint"){if(!S.brush){toast("Add a category first, then paint time with it.");return}if(data.e-data.s>=SNAP)createBlock({categoryId:S.brush,date:data.date,start:data.s,end:data.e})}
+  else if(kind==="move"){const b=S.blocks.get(data.bid);if(!b||data.s==null)return;const dur=b.end-b.start;if(b.date===data.date&&b.start===data.s)return;put(b.id,{date:data.date,start:data.s,end:data.s+dur})}
+  else if(kind==="resize"){const b=S.blocks.get(data.bid);if(!b||data.e==null||data.e===b.end)return;put(b.id,{end:data.e})}
+}
+function reset(){clearTimeout(D.timer);D.p=null;D.active=false;clearHi();pvOff();if(D.ghost){D.ghost.remove();D.ghost=null}
+  document.querySelectorAll(".blk.lift").forEach(n=>n.classList.remove("lift"));document.body.classList.remove("dragging");if(D.deferred){D.deferred=false;renderGrid()}}
+window.addEventListener("pointermove",e=>{
+  if(!D.p||e.pointerId!==D.p.id)return;const dist=Math.hypot(e.clientX-D.p.x,e.clientY-D.p.y);
+  if(!D.active){if(D.p.type==="mouse"){if(dist>4)activate(e.clientX,e.clientY)}else if(dist>9){clearTimeout(D.timer);D.p=null}return}
+  e.preventDefault();update(e.clientX,e.clientY);
+},{passive:false});
+window.addEventListener("touchmove",e=>{if(D.active)e.preventDefault()},{passive:false});
+window.addEventListener("pointerup",e=>{
+  if(!D.p||e.pointerId!==D.p.id)return;
+  if(D.active){try{finish(e.clientX,e.clientY)}finally{reset()}}
+  else{const k=D.kind,d=D.data;reset();if(k==="move"||k==="resize")openPanel(d.bid);else if(k==="task"&&d.from)openPanel(d.from)}
+});
+window.addEventListener("pointercancel",e=>{if(D.p&&e.pointerId===D.p.id)reset()});
+document.addEventListener("contextmenu",e=>{if(D.p||D.active)e.preventDefault()});
+$("#gridwrap").addEventListener("pointerdown",e=>{
+  const chip=e.target.closest("[data-chip]");const blk=e.target.closest(".blk");const col=e.target.closest(".col");
+  if(chip){begin(e,"task",{tid:chip.dataset.chip,from:blk.dataset.block});return}
+  if(blk){const b=S.blocks.get(blk.dataset.block);if(!b)return;
+    if(e.target.closest("[data-rs]")){begin(e,"resize",{bid:b.id});if(e.pointerType!=="mouse"){clearTimeout(D.timer);activate(e.clientX,e.clientY)}return}
+    begin(e,"move",{bid:b.id,off:minAt(blk.closest(".col"),e.clientY)-b.start});return}
+  if(col){const s=Math.floor(minAt(col,e.clientY)/SNAP)*SNAP;begin(e,"paint",{date:col.dataset.date,start:s,s,e:s+SNAP})}
+});
+tree.addEventListener("pointerdown",e=>{
+  if(e.target.closest("input,button"))return;const row=e.target.closest(".task[data-task]");if(!row)return;
+  const t=S.tasks.get(row.dataset.task);if(!t)return;begin(e,"task",{tid:t.id,from:t.blockId&&S.blocks.has(t.blockId)?t.blockId:null});
+});
+
+/* ================= block panel ================= */
+function openPanel(bid){S.sel=bid;S.blkConfirm=false;S.settingsOpen=false;render()}
+function renderPanel(){
+  const el=$("#panel");const b=S.sel&&S.blocks.get(S.sel);if(!b){el.hidden=true;return}
+  const ae=document.activeElement;const keep=ae&&el.contains(ae)?ae.id:null;
+  const d=parseKey(b.date);const c=S.cats.get(b.categoryId);const ts=blockTasks(b.id);const avail=[];
+  for(const p of projOf(b.categoryId))for(const t of tasksOf(p.id)){const st=taskStatus(t);if((st==="open"||st==="carried")&&t.blockId!==b.id)avail.push({t,p,st})}
+  el.style.setProperty("--c",catColor(b.categoryId));
+  let h=`<div class="pn-h"><span class="dot"></span><h3>${esc(c?c.name:"Block")}</h3><button class="mini" data-pa="close">Close</button></div>
+   <div class="pn-time"><span>${DAYS[(d.getDay()+6)%7]} ${d.getDate()} ${MONTHS[d.getMonth()]}</span><input type="time" id="pn-s" step="900" value="${fmt(b.start)}" aria-label="Start time"> – <input type="time" id="pn-e" step="900" value="${fmt(b.end)}" aria-label="End time"><span class="mono">${fmtH(b.end-b.start)}</span></div>
+   <div class="pn-cats">${sortedCats().map(x=>`<button class="brush" style="--c:${x.color}" data-pcat="${x.id}" aria-pressed="${x.id===b.categoryId}"><i class="sw"></i>${esc(x.name)}</button>`).join("")}</div>
+   <div class="pn-sec">In this block · ${ts.filter(t=>t.done).length}/${ts.length} finished</div><div class="pn-list">`;
+  if(!ts.length)h+=`<div class="pn-empty">No tasks yet. Drag tasks here from the list, or add one below.</div>`;
+  for(const t of ts){const p=S.projects.get(t.projectId);h+=`<div class="pn-row ${t.done?"done":""}"><input type="checkbox" id="pd-${t.id}" data-pdone="${t.id}" ${t.done?"checked":""}><label class="t" for="pd-${t.id}">${esc(t.title)} <span class="pj">${esc(p?p.name:"")}</span></label><button class="mini" data-pun="${t.id}" title="Send back to the task list">Remove</button></div>`}
+  h+=`</div><div class="pn-sec">Add from ${esc(c?c.name:"this area")}</div><div class="pn-list">`;
+  if(!avail.length)h+=`<div class="pn-empty">Every open ${esc(c?c.name:"")} task is already placed. Add new tasks in the list.</div>`;
+  for(const {t,p,st} of avail.slice(0,40))h+=`<div class="pn-row"><span class="t">${esc(t.title)} <span class="pj">${esc(p.name)}${st==="carried"?" · carried over":""}</span></span><button class="mini" data-padd="${t.id}">Add</button></div>`;
+  h+=`</div><div class="pn-foot">`;
+  h+=S.blkConfirm?`<span style="font-size:13px">Delete this block? Unfinished tasks go back to the list.</span><button class="btn danger" data-pa="dodel">Delete block</button><button class="btn" data-pa="nodel">Cancel</button>`
+    :`<button class="btn" data-pa="askdel">Delete block</button>${Google.connected()?`<span class="note">${b.gid&&b.gh===Google.hashOf(b)?"In Google Calendar":"Waiting to sync to Google"}</span>`:""}`;
+  h+=`</div>`;el.innerHTML=h;el.hidden=false;
+  if(keep){const n=document.getElementById(keep);if(n)n.focus()}
+}
+$("#panel").addEventListener("click",e=>{
+  const b=S.blocks.get(S.sel);if(!b)return;const t=e.target;const pa=t.closest("[data-pa]");
+  if(pa){const a=pa.dataset.pa;if(a==="close"){S.sel=null;render()}else if(a==="askdel"){S.blkConfirm=true;renderPanel()}else if(a==="nodel"){S.blkConfirm=false;renderPanel()}else if(a==="dodel")deleteBlock(b.id);return}
+  const pc=t.closest("[data-pcat]");
+  if(pc&&pc.dataset.pcat!==b.categoryId){const ts=blockTasks(b.id).filter(x=>!x.done);const old=b.categoryId;put(b.id,{categoryId:pc.dataset.pcat});ts.forEach(x=>put(x.id,{blockId:null}));
+    if(ts.length)toast(`${ts.length} task${ts.length===1?"":"s"} went back to the list, since they belong to ${catName(old)}.`);return}
+  if(t.dataset.pdone){put(t.dataset.pdone,{done:t.checked,doneAt:t.checked?Date.now():null});return}
+  if(t.dataset.pun){unassign(t.dataset.pun);return}
+  if(t.dataset.padd){assignTask(t.dataset.padd,b.id);return}
+});
+$("#panel").addEventListener("change",e=>{
+  const b=S.blocks.get(S.sel);if(!b)return;
+  if(e.target.id==="pn-s"||e.target.id==="pn-e"){const p=v=>{const [hh,mm]=String(v).split(":").map(Number);return snap(hh*60+mm)};
+    let s=p($("#pn-s").value),en=p($("#pn-e").value);if(isNaN(s)||isNaN(en))return;s=clamp(s,START,END-SNAP);en=clamp(en,s+SNAP,END);
+    if(s!==b.start||en!==b.end)put(b.id,{start:s,end:en})}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!S.renaming){if(S.sel){S.sel=null;render()}else if(S.settingsOpen){S.settingsOpen=false;render()}}});
+
+/* ================= Google: auth, Drive sync, Calendar ================= */
+const Google=(()=>{
+  const cfgId=()=>((window.PLANNER_CONFIG||{}).googleClientId||ls.get("cp.clientId","")||"").trim();
+  let tok=ls.get("cp.token",null);   // {access_token, exp}
+  let client=null,gisReady=false,state={busy:false,err:"",errKind:"",lastSync:ls.get("cp.lastSync",0),needsAuth:false};
+  const wanted=()=>ls.get("cp.googleOn",false);
+  const valid=()=>tok&&tok.exp>Date.now()+60000;
+  const connected=()=>wanted()&&!!cfgId();
+  function loadGIS(){
+    if(gisReady||!cfgId()||document.getElementById("gis"))return;
+    const s=document.createElement("script");s.id="gis";s.src="https://accounts.google.com/gsi/client";s.async=true;
+    s.onload=()=>{gisReady=true;initClient()};s.onerror=()=>{s.remove();state.err="Couldn't reach Google sign-in. Check your connection.";render()};
+    document.head.appendChild(s);
+  }
+  function initClient(){
+    if(!gisReady||!window.google||!google.accounts)return;
+    client=google.accounts.oauth2.initTokenClient({client_id:cfgId(),scope:SCOPES,callback:onToken,error_callback:e=>{state.err=e&&e.type==="popup_closed"?"Google sign-in was closed before it finished.":"Google sign-in failed: "+(e&&e.message||e&&e.type||"unknown error");render()}});
+  }
+  function onToken(r){
+    if(r&&r.error){state.err=r.error==="access_denied"?"Google access was declined. Press Connect to try again.":"Google sign-in failed: "+r.error;render();return}
+    const granted=r.scope||"";
+    if(!google.accounts.oauth2.hasGrantedAllScopes(r,...SCOPES.split(" "))){state.err="Some permissions were unticked on Google's screen. Press Connect and allow all three so sync and calendar work.";}
+    else state.err="";
+    tok={access_token:r.access_token,exp:Date.now()+(Number(r.expires_in)||3600)*1000,scope:granted};ls.set("cp.token",tok);ls.set("cp.googleOn",true);state.needsAuth=false;render();Sync.now();
+  }
+  function connect(){
+    if(!cfgId()){S.settingsOpen=true;state.err="Paste your Google client ID first.";render();return}
+    if(!client){loadGIS();state.err="Loading Google sign-in… press Connect again in a moment.";render();return}
+    ls.set("cp.googleOn",true);
+    client.requestAccessToken({prompt:valid()||ls.get("cp.consented",false)?"":"consent"});ls.set("cp.consented",true);
+  }
+  function disconnect(){
+    try{if(tok&&window.google)google.accounts.oauth2.revoke(tok.access_token,()=>{})}catch(e){}
+    tok=null;ls.del("cp.token");ls.set("cp.googleOn",false);ls.del("cp.consented");state.err="";render();
+  }
+  class GErr extends Error{constructor(status,msg,body){super(msg);this.status=status;this.body=body}}
+  async function api(url,opt={}){
+    if(!valid()){state.needsAuth=true;throw new GErr(401,"auth")}
+    const r=await fetch(url,{...opt,headers:{Authorization:"Bearer "+tok.access_token,...(opt.body&&typeof opt.body==="string"?{"Content-Type":"application/json"}:{}),...(opt.headers||{})}});
+    if(r.status===401){tok=null;ls.del("cp.token");state.needsAuth=true;throw new GErr(401,"auth")}
+    if(r.status===204)return null;
+    const text=await r.text();let body=null;try{body=text?JSON.parse(text):null}catch(e){body=text}
+    if(!r.ok){const m=body&&body.error&&(body.error.message||body.error.status)||("HTTP "+r.status);throw new GErr(r.status,m,body)}
+    return body;
+  }
+  const errText=e=>{
+    if(!navigator.onLine)return "You're offline. Changes are saved on this device and sync when you're back online.";
+    if(e&&e.status===401)return "Google sign-in expired. Press Reconnect.";
+    if(e&&e.status===403)return "Google refused access: "+e.message+". Check the setup steps for enabled APIs and scopes.";
+    if(e&&e.status===429)return "Google is rate-limiting requests. Sync will retry shortly.";
+    return "Sync problem: "+(e&&e.message||"unknown error");
+  };
+
+  /* --- Drive appData file --- */
+  let fileId=ls.get("cp.driveFile",null);
+  async function findFile(){
+    const q=encodeURIComponent(`name='${DATA_FILE}'`);
+    const r=await api(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime desc`);
+    const f=r&&r.files&&r.files[0];fileId=f?f.id:null;ls.set("cp.driveFile",fileId);return fileId;
+  }
+  async function download(){
+    if(!fileId)await findFile();if(!fileId)return null;
+    try{return await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`)}
+    catch(e){if(e.status===404){fileId=null;ls.del("cp.driveFile");await findFile();if(!fileId)return null;return await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`)}throw e}
+  }
+  async function upload(data){
+    const body=JSON.stringify(data);
+    if(fileId){await api(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,{method:"PATCH",body,headers:{"Content-Type":"application/json"}});return}
+    const b="cp"+rid();
+    const multi=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:DATA_FILE,parents:["appDataFolder"]})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+    const r=await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",{method:"POST",body:multi,headers:{"Content-Type":"multipart/related; boundary="+b}});
+    fileId=r.id;ls.set("cp.driveFile",fileId);
+  }
+  async function driveSync(){
+    const remote=await download();
+    const res=merge(remote&&remote.records);
+    if(res.took){changed(true);await persist()}
+    if(!remote||res.gave)await upload(exportData());
+  }
+
+  /* --- Calendar --- */
+  function eventBody(b){
+    const ts=blockTasks(b.id);const c=S.cats.get(b.categoryId);
+    const lines=ts.length?ts.map(t=>(t.done?"✓ ":"• ")+t.title).join("\n"):"No tasks assigned yet.";
+    return {summary:catName(b.categoryId),description:lines+"\n\nPlanned in Capacity Planner",
+      start:{dateTime:b.date+"T"+fmt(b.start)+":00",timeZone:TZ},end:{dateTime:b.date+"T"+fmt(b.end)+":00",timeZone:TZ},
+      colorId:(c&&c.gcalColor)||"8",reminders:{useDefault:false},extendedProperties:{private:{cpBlock:b.id}}};
+  }
+  const hashOf=b=>hash(JSON.stringify(eventBody(b)));
+  const pushWindowStart=()=>keyOf(addDays(mondayOf(new Date()),-7));
+  function pendingBlocks(){
+    const from=pushWindowStart();
+    return [...S.blocks.values()].filter(b=>b.date>=from&&(!b.gid||b.gh!==hashOf(b)));
+  }
+  const pendingDeletes=()=>[...R.values()].filter(r=>r.t==="block"&&r.d&&r.gid);
+  const pendingCount=()=>pendingBlocks().length+pendingDeletes().length;
+  async function ensureCalendar(){
+    if(S.cfg.calId)return S.cfg.calId;
+    const r=await api("https://www.googleapis.com/calendar/v3/calendars",{method:"POST",body:JSON.stringify({summary:"Capacity Planner",description:"Time blocks from Capacity Planner. Edit them in the planner; changes here are overwritten.",timeZone:TZ})});
+    if(R.has("cfg"))put("cfg",{calId:r.id});else{R.set("cfg",{id:"cfg",t:"cfg",calId:r.id,u:stamp(),v:DEV});changed()}
+    return r.id;
+  }
+  function resetCalendar(){for(const b of S.blocks.values())if(b.gid)put(b.id,{gid:null,gh:null});for(const r of pendingDeletes())R.set(r.id,{...r,gid:null,u:stamp(r),v:DEV});if(R.has("cfg"))put("cfg",{calId:null})}
+  async function calendarPush(){
+    let cal=await ensureCalendar();
+    const base=id=>`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}/events`;
+    for(const r of pendingDeletes()){
+      try{await api(base(cal)+"/"+encodeURIComponent(r.gid),{method:"DELETE"})}catch(e){if(![404,410].includes(e.status))throw e}
+      const cur=R.get(r.id);if(cur&&cur.d){R.set(r.id,{...cur,gid:null,u:stamp(cur),v:DEV});changed()}
+    }
+    const now=Date.now();
+    for(const b0 of pendingBlocks()){
+      const b=S.blocks.get(b0.id);if(!b)continue;
+      // a block created on another device gets two minutes for that device to push it, to avoid duplicates
+      if(!b.gid&&b.v!==DEV&&now-b.u<120000)continue;
+      const body=eventBody(b);const h=hash(JSON.stringify(body));let gid=b.gid;
+      if(gid){try{await api(base(cal)+"/"+encodeURIComponent(gid),{method:"PUT",body:JSON.stringify(body)})}catch(e){if([404,410].includes(e.status))gid=null;else throw e}}
+      if(!gid){
+        try{const r=await api(base(cal),{method:"POST",body:JSON.stringify(body)});gid=r.id}
+        catch(e){if(e.status===404){resetCalendar();cal=await ensureCalendar();const r=await api(base(cal),{method:"POST",body:JSON.stringify(body)});gid=r.id}else throw e}
+      }
+      put(b.id,{gid,gh:h});
+    }
+  }
+  async function readEvents(force){
+    if(!S.showG)return;
+    const keys=weekKeys();if(!force&&S.gev.key===keys[0]&&Date.now()-S.gev.at<5*60000)return;
+    const tMin=parseKey(keys[0]).toISOString(),tMax=addDays(parseKey(keys[0]),7).toISOString();
+    const r=await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}`);
+    S.gev={key:keys[0],at:Date.now(),events:normalizeEvents(r&&r.items)};
+  }
+  function normalizeEvents(list){
+    const out=[];
+    for(const ev of list||[]){
+      if(!ev||ev.status==="cancelled"||ev.transparency==="transparent"&&!ev.start?.date)continue;
+      if(ev.extendedProperties&&ev.extendedProperties.private&&ev.extendedProperties.private.cpBlock)continue;
+      const st=ev.start||{},en=ev.end||{};
+      if(st.date){const s=parseKey(st.date),e=parseKey(en.date||st.date);const dates=[];for(let d=new Date(s);d<e||!dates.length;d=addDays(d,1)){dates.push(keyOf(d));if(dates.length>14)break}
+        out.push({allDay:true,summary:ev.summary||"Busy",dates});continue}
+      if(!st.dateTime)continue;const s=new Date(st.dateTime),e=new Date(en.dateTime||st.dateTime);if(isNaN(s)||isNaN(e))continue;
+      const segs=[];let cur=new Date(s.getFullYear(),s.getMonth(),s.getDate());
+      while(cur<e&&segs.length<8){const nx=addDays(cur,1);const a=s>cur?s:cur,b=e<nx?e:nx;segs.push({date:keyOf(cur),s:a.getHours()*60+a.getMinutes(),e:b>=nx?24*60:b.getHours()*60+b.getMinutes()});cur=nx}
+      out.push({allDay:false,summary:ev.summary||"Busy",segs});
+    }
+    return out;
+  }
+  async function run(){
+    if(!connected()||state.busy)return;
+    if(!valid()){state.needsAuth=true;render();return}
+    if(!navigator.onLine){state.err=errText();render();return}
+    state.busy=true;render();
+    try{
+      await driveSync();
+      await calendarPush();
+      await driveSync();   // share the new Google event ids with your other devices
+      await readEvents();
+      state.err="";state.lastSync=Date.now();ls.set("cp.lastSync",state.lastSync);
+    }catch(e){state.err=errText(e)}
+    finally{state.busy=false;render()}
+  }
+  function status(){
+    if(!connected())return{cls:"",text:"Saved on this device",title:"Open Settings to sync with Google"};
+    if(state.busy)return{cls:"busy",text:"Syncing…"};
+    if(!valid()||state.needsAuth)return{cls:"warn",text:"Reconnect Google",title:"Google sign-in lasts an hour. Tap to reconnect; your work is saved on this device meanwhile."};
+    if(state.err)return{cls:"warn",text:"Sync problem",title:state.err};
+    const p=pendingCount();
+    if(p)return{cls:"",text:`${p} change${p===1?"":"s"} to sync`};
+    return{cls:"ok",text:state.lastSync?"Synced "+hhmm(new Date(state.lastSync)):"Synced"};
+  }
+  if(wanted()&&cfgId())loadGIS();
+  return {connect,disconnect,run,status,connected,valid,hashOf,readEvents,cfgId,loadGIS,initClient,pendingCount,get state(){return state},
+    setClientId(v){ls.set("cp.clientId",v.trim());client=null;if(gisReady)initClient();else loadGIS()}};
+})();
+
+const Sync=(()=>{
+  let t=null;
+  return {
+    soon(){clearTimeout(t);t=setTimeout(()=>Google.run(),4000)},
+    now(){clearTimeout(t);Google.run()}
+  };
+})();
+
+/* ================= Backup folder (Syncthing etc.) ================= */
+const Backup=(()=>{
+  const supported="showDirectoryPicker" in window;
+  let dir=null,perm="none",last=ls.get("cp.lastBackup",0),t=null,err="";
+  async function init(){if(!supported)return;dir=await IDB.get("backupDir");if(dir){try{perm=await dir.queryPermission({mode:"readwrite"})}catch(e){perm="prompt"}}}
+  async function choose(){
+    try{dir=await window.showDirectoryPicker({id:"cp-backup",mode:"readwrite"});await IDB.set("backupDir",dir);perm="granted";await write();}
+    catch(e){if(e&&e.name!=="AbortError"){err="Couldn't use that folder: "+e.message}}render();
+  }
+  async function regrant(){if(!dir)return;try{perm=await dir.requestPermission({mode:"readwrite"});if(perm==="granted")await write()}catch(e){err=e.message}render()}
+  async function forget(){dir=null;perm="none";await IDB.set("backupDir",null);render()}
+  async function write(){
+    if(!dir||perm!=="granted")return;
+    try{const f=await dir.getFileHandle("capacity-planner-backup.json",{create:true});const w=await f.createWritable();await w.write(JSON.stringify(exportData(),null,1));await w.close();
+      last=Date.now();ls.set("cp.lastBackup",last);err=""}
+    catch(e){err="Backup failed: "+e.message;if(e.name==="NotAllowedError")perm="prompt"}
+  }
+  async function restore(){
+    if(!dir)return;
+    try{if(perm!=="granted"){perm=await dir.requestPermission({mode:"readwrite"});if(perm!=="granted")return}
+      const f=await dir.getFileHandle("capacity-planner-backup.json");const txt=await (await f.getFile()).text();importText(txt)}
+    catch(e){toast(e.name==="NotFoundError"?"There's no backup file in that folder yet.":"Couldn't read the backup: "+e.message)}
+  }
+  return {supported,init,choose,regrant,forget,restore,soon(){clearTimeout(t);t=setTimeout(()=>{write().then(()=>{if(S.settingsOpen)renderSettings()})},8000)},
+    get info(){return{dir,perm,last,err,name:dir&&dir.name}}};
+})();
+
+function importText(txt){
+  let data;try{data=JSON.parse(txt)}catch(e){toast("That file isn't a Capacity Planner backup.");return}
+  if(!data||!Array.isArray(data.records)){toast("That file isn't a Capacity Planner backup.");return}
+  const r=merge(data.records);changed(true);persist();Sync.soon();
+  toast(r.took?`Merged ${r.took} item${r.took===1?"":"s"} from the backup.`:"Nothing new in that backup; you're up to date.");
+}
+function exportFile(){
+  const blob=new Blob([JSON.stringify(exportData(),null,1)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`capacity-planner-${keyOf(new Date())}.json`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+$("#importFile").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];if(f)importText(await f.text());e.target.value=""});
+
+/* ================= settings sheet ================= */
+function renderSettings(){
+  const el=$("#settings");if(!S.settingsOpen){el.hidden=true;return}
+  const ae=document.activeElement;const keep=ae&&el.contains(ae)?ae.id:null;const keepVal=keep==="cid"?ae.value:null;
+  const g=Google.state;const conn=Google.connected();const cid=Google.cfgId();const fromFile=!!(window.PLANNER_CONFIG||{}).googleClientId;
+  const bi=Backup.info;
+  let h=`<div class="pn-h"><h3>Sync &amp; backup</h3><button class="mini" data-sa="close">Close</button></div>
+  <p class="note">Everything is saved on this device first, so the planner works offline. Google sync copies it to a hidden app folder in your own Google Drive, which only this app can read, and puts your blocks on a "Capacity Planner" calendar.</p>
+  <div class="pn-sec">Google</div>`;
+  if(!fromFile)h+=`<div class="field"><label for="cid">OAuth client ID (from the setup guide)</label><input id="cid" placeholder="1234-abc.apps.googleusercontent.com" value="${esc(cid)}" autocomplete="off" spellcheck="false"></div>`;
+  if(!conn||!Google.valid())h+=`<div class="row"><button class="btn primary" data-sa="connect" ${cid?"":"disabled"}>${conn?"Reconnect Google":"Connect Google"}</button>${conn?`<button class="btn" data-sa="disconnect">Turn off sync</button>`:""}</div>`;
+  else h+=`<div class="row"><button class="btn primary" data-sa="sync" ${g.busy?"disabled":""}>${g.busy?"Syncing…":"Sync now"}</button><button class="btn" data-sa="disconnect">Turn off sync</button></div>
+    <p class="note">${g.lastSync?"Last synced "+new Date(g.lastSync).toLocaleString():"Not synced yet."} ${Google.pendingCount()?Google.pendingCount()+" calendar change(s) waiting.":""}</p>`;
+  if(g.err)h+=`<p class="note err">${esc(g.err)}</p>`;
+  h+=`<label class="chk"><input type="checkbox" id="showG" ${S.showG?"checked":""}> Show my existing Google events in the week</label>`;
+  h+=`<div class="pn-sec">Backup file</div>`;
+  if(Backup.supported){
+    if(!bi.dir)h+=`<p class="note">Save an automatic backup copy into any folder on this computer, such as a Syncthing folder.</p><button class="btn" data-sa="pick">Choose backup folder</button>`;
+    else{h+=`<p class="note">Backing up to <b>${esc(bi.name)}</b> · ${bi.last?"last saved "+new Date(bi.last).toLocaleString():"not saved yet"}</p>`;
+      if(bi.perm!=="granted")h+=`<div class="row"><button class="btn primary" data-sa="regrant">Allow backups to this folder</button></div>`;
+      h+=`<div class="row" style="margin-top:6px"><button class="btn" data-sa="restore">Merge from backup</button><button class="btn" data-sa="pick">Change folder</button><button class="mini" data-sa="forget">Stop</button></div>`}
+    if(bi.err)h+=`<p class="note err">${esc(bi.err)}</p>`;
+  } else h+=`<p class="note">Automatic folder backups need Edge or Chrome on a computer. On this device, use export and import.</p>`;
+  h+=`<div class="row" style="margin-top:10px"><button class="btn" data-sa="export">Export file</button><button class="btn" data-sa="import">Import file</button></div>
+  <p class="note">Importing merges: the newest version of each item wins, nothing is wiped.</p>`;
+  el.innerHTML=h;el.hidden=false;
+  if(keep){const n=document.getElementById(keep);if(n){n.focus();if(keepVal!=null)n.value=keepVal}}
+}
+$("#settings").addEventListener("click",e=>{
+  const b=e.target.closest("[data-sa]");if(!b)return;const a=b.dataset.sa;
+  if(a==="close"){S.settingsOpen=false;render()}
+  else if(a==="connect"){const i=$("#cid");if(i&&i.value.trim()!==Google.cfgId())Google.setClientId(i.value);Google.connect()}
+  else if(a==="disconnect")Google.disconnect();
+  else if(a==="sync")Sync.now();
+  else if(a==="pick")Backup.choose();
+  else if(a==="regrant")Backup.regrant();
+  else if(a==="restore")Backup.restore();
+  else if(a==="forget")Backup.forget();
+  else if(a==="export")exportFile();
+  else if(a==="import")$("#importFile").click();
+});
+$("#settings").addEventListener("input",e=>{if(e.target.id==="cid"){const b=$('[data-sa="connect"]');if(b)b.disabled=!e.target.value.trim()}});
+$("#settings").addEventListener("change",e=>{
+  if(e.target.id==="cid"){Google.setClientId(e.target.value);renderSettings()}
+  if(e.target.id==="showG"){S.showG=e.target.checked;ls.set("cp.showG",S.showG);if(S.showG&&Google.valid())Google.readEvents(true).then(renderGrid,()=>{});else renderGrid()}
+});
+
+/* ================= top controls & lifecycle ================= */
+function goWeek(d){S.week=d;const i=weekKeys().indexOf(keyOf(new Date()));S.dayIdx=i>=0?i:0;gridBuilt=false;S.sel=null;render();
+  if(Google.connected()&&Google.valid())Google.readEvents().then(renderGrid,()=>{})}
+$("#prevW").onclick=()=>goWeek(addDays(S.week,-7));
+$("#nextW").onclick=()=>goWeek(addDays(S.week,7));
+$("#todayW").onclick=()=>goWeek(mondayOf(new Date()));
+$("#tasksBtn").onclick=()=>$("#side").classList.add("open");
+$("#closeSide").onclick=()=>$("#side").classList.remove("open");
+$("#settingsBtn").onclick=()=>{S.settingsOpen=!S.settingsOpen;S.sel=null;render()};
+$("#syncPill").onclick=()=>{const st=Google.status();if(st.text==="Reconnect Google")Google.connect();else{S.settingsOpen=true;S.sel=null;render()}};
+let lastMobile=mobile();
+window.addEventListener("resize",()=>{const m=mobile();if(m!==lastMobile){lastMobile=m;render()}});
+setInterval(()=>{if(!D.active){renderGrid();renderBudget();renderTop()}},60000);
+setInterval(()=>{if(document.visibilityState==="visible")Google.run()},3*60000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){Google.run();schedule()}});
+window.addEventListener("online",()=>Google.run());
+window.addEventListener("storage",e=>{if(e.key==="cp.lastSave")IDB.get("records").then(list=>{if(list){merge(list);changed(true)}})});
+
+async function boot(){
+  await IDB.open();
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  const list=await IDB.get("records");
+  if(Array.isArray(list)&&list.length){for(const r of list)R.set(r.id,r)}
+  else{const legacy=ls.get("cp.records",null);if(Array.isArray(legacy))legacy.forEach(r=>R.set(r.id,r));else seed();await persist()}
+  reindex();render();await Backup.init();
+  if(Google.connected())setTimeout(()=>Google.run(),600);
+  if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+boot();
+window.__planner={R,S,merge,exportData,Google,createBlock,deleteBlock,assignTask};
+})();
+</script>
+</body>
+</html>
