@@ -1,6 +1,6 @@
 // Capacity Planner service worker: makes the app open offline.
 // Bump VERSION (and APP_VERSION in index.html) with every update you upload.
-const VERSION = "cp-v3";
+const VERSION = "cp-v4";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
