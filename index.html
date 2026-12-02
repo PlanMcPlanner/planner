@@ -82,6 +82,12 @@ button.pill:hover{background:var(--surface-2)}
 .cat-name{font-family:var(--f-display);font-weight:700;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat-hrs{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
 .dot{width:10px;height:10px;border-radius:3px;background:var(--c);flex:none}
+.dotbtn{border:0;padding:0;width:14px;height:14px;cursor:pointer}
+.dotbtn:hover{box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--c)}
+.swatches{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 4px 8px 30px}
+.swatches .note{width:100%;margin:2px 0 0}
+.swb{width:22px;height:22px;border-radius:6px;border:0;background:var(--c);padding:0}
+.swb[aria-pressed="true"]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--c)}
 .tw{border:0;background:none;width:20px;height:20px;padding:0;color:var(--muted);border-radius:4px;flex:none;transition:transform .12s}
 .tw[aria-expanded="true"]{transform:rotate(90deg)}
 .proj{margin-left:14px;border-left:1px solid var(--line);padding-left:8px;margin-bottom:4px}
@@ -258,7 +264,11 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 const START=7*60, END=22*60, SNAP=15, PXM=1;
 const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const PALETTE=[{hex:"#3F5BD0",g:"9"},{hex:"#C2477A",g:"4"},{hex:"#B8860B",g:"5"},{hex:"#2E8B57",g:"10"},{hex:"#7B4FC9",g:"3"},{hex:"#2C8C99",g:"7"},{hex:"#D0602F",g:"6"},{hex:"#6B7280",g:"8"}];
+// Google Calendar's event colours (as shown in Google Calendar). Categories use these so both views match.
+const GCOLORS={"1":["Lavender","#7986CB"],"2":["Sage","#33B679"],"3":["Grape","#8E24AA"],"4":["Flamingo","#E67C73"],"5":["Banana","#F6BF26"],"6":["Tangerine","#F4511E"],"7":["Peacock","#039BE5"],"8":["Graphite","#616161"],"9":["Blueberry","#3F51B5"],"10":["Basil","#0B8043"],"11":["Tomato","#D50000"]};
+const GORDER=["9","4","5","10","3","7","6","2","1","11","8"];
+const PALETTE=GORDER.map(g=>({hex:GCOLORS[g][1],g}));
+const colorOf=c=>c&&GCOLORS[c.gcalColor]?GCOLORS[c.gcalColor][1]:(c&&c.color)||"#616161";
 const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"}catch(e){return "UTC"}})();
 const SCOPES="https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly";
 const DATA_FILE="capacity-planner.json";
@@ -295,7 +305,7 @@ const IDB={db:null,
 const R=new Map();
 const S={cats:new Map(),projects:new Map(),tasks:new Map(),blocks:new Map(),cfg:{},
   week:mondayOf(new Date()),dayIdx:(new Date().getDay()+6)%7,brush:ls.get("cp.brush",null),sel:null,
-  showDone:false,collapsed:new Set(ls.get("cp.collapsed",[])),renaming:null,confirm:null,blkConfirm:false,
+  showDone:false,colorPick:null,collapsed:new Set(ls.get("cp.collapsed",[])),renaming:null,confirm:null,blkConfirm:false,
   showG:ls.get("cp.showG",true),gev:{key:null,events:[],at:0},settingsOpen:false};
 
 function seed(){
@@ -346,7 +356,7 @@ const blockTasks=id=>[...S.tasks.values()].filter(t=>t.blockId===id).sort((a,b)=
 function taskStatus(t){if(t.done)return "done";const b=t.blockId&&S.blocks.get(t.blockId);if(!b)return "open";return isPast(b)?"carried":"planned"}
 const weekKeys=()=>Array.from({length:7},(_,i)=>keyOf(addDays(S.week,i)));
 function weekBlocks(){const ks=new Set(weekKeys());return [...S.blocks.values()].filter(b=>ks.has(b.date))}
-function catColor(id){const c=S.cats.get(id);return c?c.color:"#6B7280"}
+function catColor(id){return colorOf(S.cats.get(id))}
 function catName(id){const c=S.cats.get(id);return c?c.name:"Unsorted"}
 const mobile=()=>window.matchMedia("(max-width:760px)").matches;
 
@@ -381,8 +391,8 @@ function renderBudget(){
     const s=blockStartD(b),en=blockEnd(b);if(en<=now)e.used+=d;else if(s<now)e.used+=Math.round((now-s)/6e4);per.set(b.categoryId,e)}
   let planned=0,segs="",leg="";
   for(const c of sortedCats()){const e=per.get(c.id);if(!e||!e.all)continue;planned+=e.all;
-    segs+=`<div class="bseg" style="--c:${c.color};width:${e.all/total*100}%" title="${esc(c.name)} ${fmtH(e.all)}"><i style="width:${e.used/e.all*100}%"></i></div>`;
-    leg+=`<span><i class="sw" style="--c:${c.color}"></i>${esc(c.name)} <b class="mono">${fmtH(e.all)}</b></span>`}
+    segs+=`<div class="bseg" style="--c:${colorOf(c)};width:${e.all/total*100}%" title="${esc(c.name)} ${fmtH(e.all)}"><i style="width:${e.used/e.all*100}%"></i></div>`;
+    leg+=`<span><i class="sw" style="--c:${colorOf(c)}"></i>${esc(c.name)} <b class="mono">${fmtH(e.all)}</b></span>`}
   leg+=`<span>Unallocated <b class="mono">${fmtH(total-planned)}</b> of ${fmtH(total)} waking time (07–22)</span>`;
   $("#budget").innerHTML=`<div class="bbar" role="img" aria-label="Planned ${fmtH(planned)} of ${fmtH(total)} this week">${segs}</div><div class="blegend">${leg}</div>`;
 }
@@ -396,10 +406,11 @@ function renderTree(){
   if(!cats.length)h+=`<div class="empty">No categories yet. Add your first life area below, for example Work or Home.</div>`;
   for(const c of cats){
     const open=!S.collapsed.has("c:"+c.id);const hrs=wb.filter(b=>b.categoryId===c.id).reduce((s,b)=>s+b.end-b.start,0);
-    h+=`<section class="cat" style="--c:${c.color}"><div class="cat-h"><button class="tw" data-act="tog" data-key="c:${c.id}" aria-expanded="${open}" aria-label="Show ${esc(c.name)}">▸</button><span class="dot"></span>`;
+    h+=`<section class="cat" style="--c:${colorOf(c)}"><div class="cat-h"><button class="tw" data-act="tog" data-key="c:${c.id}" aria-expanded="${open}" aria-label="Show ${esc(c.name)}">▸</button><button class="dot dotbtn" data-act="pickcol" data-id="${c.id}" aria-expanded="${S.colorPick===c.id}" aria-label="Change colour of ${esc(c.name)}" title="Change colour"></button>`;
     if(S.renaming&&S.renaming.kind==="cat"&&S.renaming.id===c.id)h+=`<input class="rn" id="rn" value="${esc(c.name)}" aria-label="Category name"><button class="mini danger" data-act="askdel" data-kind="cat" data-id="${c.id}">Delete</button>`;
     else h+=`<span class="cat-name" data-rn="cat" data-id="${c.id}" title="Double-click to rename">${esc(c.name)}</span><span class="cat-hrs">${fmtH(hrs)} this week</span>`;
     h+=`</div>`;
+    if(S.colorPick===c.id)h+=`<div class="swatches" role="group" aria-label="Colour for ${esc(c.name)}">${GORDER.map(g=>`<button class="swb" data-act="setcol" data-id="${c.id}" data-g="${g}" style="--c:${GCOLORS[g][1]}" aria-pressed="${String(c.gcalColor)===g}" title="${GCOLORS[g][0]}" aria-label="${GCOLORS[g][0]}"></button>`).join("")}<span class="note">Same colour in Google Calendar</span></div>`;
     if(S.confirm&&S.confirm.kind==="cat"&&S.confirm.id===c.id){const ps=projOf(c.id);const nt=ps.reduce((s,p)=>s+tasksOf(p.id).length,0);const nb=[...S.blocks.values()].filter(b=>b.categoryId===c.id).length;
       h+=`<div class="confirm"><p>Delete ${esc(c.name)} with ${ps.length} project${ps.length===1?"":"s"}, ${nt} task${nt===1?"":"s"} and ${nb} block${nb===1?"":"s"}?</p><button class="btn danger" data-act="dodel">Delete</button><button class="btn" data-act="nodel">Cancel</button></div>`}
     if(open){
@@ -436,6 +447,8 @@ tree.addEventListener("click",e=>{
   else if(act==="deltask"){const t=S.tasks.get(b.dataset.id);if(t){remove(t.id);toast(`Deleted “${t.title}”`)}}
   else if(act==="askdel"){e.preventDefault();S.confirm={kind:b.dataset.kind,id:b.dataset.id};S.renaming=null;renderTree()}
   else if(act==="nodel"){S.confirm=null;renderTree()}
+  else if(act==="pickcol"){S.colorPick=S.colorPick===b.dataset.id?null:b.dataset.id;renderTree()}
+  else if(act==="setcol"){const g=b.dataset.g;S.colorPick=null;put(b.dataset.id,{gcalColor:g,color:GCOLORS[g][1]})}
   else if(act==="dodel"){const c=S.confirm;S.confirm=null;if(c.kind==="proj")delProject(c.id);else delCategory(c.id)}
 });
 tree.addEventListener("mousedown",e=>{if(e.target.closest('[data-act="askdel"]'))e.preventDefault()});
@@ -454,13 +467,13 @@ function saveRename(v){
 function addItem(kind,id,v){
   if(kind==="task")create("task",{projectId:id,title:v,done:false,blockId:null,order:Date.now()});
   else if(kind==="proj")create("proj",{categoryId:id,name:v,order:Date.now()});
-  else if(kind==="cat"){const used=new Set(sortedCats().map(c=>c.color));const pal=PALETTE.find(p=>!used.has(p.hex))||PALETTE[S.cats.size%PALETTE.length];create("cat",{name:v,color:pal.hex,gcalColor:pal.g,order:Date.now()})}
+  else if(kind==="cat"){const used=new Set(sortedCats().map(c=>c.gcalColor));const pal=PALETTE.find(p=>!used.has(p.g))||PALETTE[S.cats.size%PALETTE.length];create("cat",{name:v,color:pal.hex,gcalColor:pal.g,order:Date.now()})}
 }
 $("#showDone").addEventListener("change",e=>{S.showDone=e.target.checked;renderTree()});
 
 /* ================= brush & day tabs ================= */
 function renderBrush(){
-  $("#brushbar").innerHTML=`<span class="lbl">Paint time as</span>`+sortedCats().map(c=>`<button class="brush" style="--c:${c.color}" data-brush="${c.id}" aria-pressed="${S.brush===c.id}"><i class="sw"></i>${esc(c.name)}</button>`).join("")+`<span class="hint">Drag on empty time to block it out · drop tasks onto blocks</span>`;
+  $("#brushbar").innerHTML=`<span class="lbl">Paint time as</span>`+sortedCats().map(c=>`<button class="brush" style="--c:${colorOf(c)}" data-brush="${c.id}" aria-pressed="${S.brush===c.id}"><i class="sw"></i>${esc(c.name)}</button>`).join("")+`<span class="hint">Drag on empty time to block it out · drop tasks onto blocks</span>`;
 }
 $("#brushbar").addEventListener("click",e=>{const b=e.target.closest("[data-brush]");if(!b)return;S.brush=b.dataset.brush;ls.set("cp.brush",S.brush);renderBrush()});
 function renderDayTabs(){
@@ -587,7 +600,7 @@ function renderPanel(){
   el.style.setProperty("--c",catColor(b.categoryId));
   let h=`<div class="pn-h"><span class="dot"></span><h3>${esc(c?c.name:"Block")}</h3><button class="mini" data-pa="close">Close</button></div>
    <div class="pn-time"><span>${DAYS[(d.getDay()+6)%7]} ${d.getDate()} ${MONTHS[d.getMonth()]}</span><input type="time" id="pn-s" step="900" value="${fmt(b.start)}" aria-label="Start time"> – <input type="time" id="pn-e" step="900" value="${fmt(b.end)}" aria-label="End time"><span class="mono">${fmtH(b.end-b.start)}</span></div>
-   <div class="pn-cats">${sortedCats().map(x=>`<button class="brush" style="--c:${x.color}" data-pcat="${x.id}" aria-pressed="${x.id===b.categoryId}"><i class="sw"></i>${esc(x.name)}</button>`).join("")}</div>
+   <div class="pn-cats">${sortedCats().map(x=>`<button class="brush" style="--c:${colorOf(x)}" data-pcat="${x.id}" aria-pressed="${x.id===b.categoryId}"><i class="sw"></i>${esc(x.name)}</button>`).join("")}</div>
    <div class="pn-sec">In this block · ${ts.filter(t=>t.done).length}/${ts.length} finished</div><div class="pn-list">`;
   if(!ts.length)h+=`<div class="pn-empty">No tasks yet. Drag tasks here from the list, or add one below.</div>`;
   for(const t of ts){const p=S.projects.get(t.projectId);h+=`<div class="pn-row ${t.done?"done":""}"><input type="checkbox" id="pd-${t.id}" data-pdone="${t.id}" ${t.done?"checked":""}><label class="t" for="pd-${t.id}">${esc(t.title)} <span class="pj">${esc(p?p.name:"")}</span></label><button class="mini" data-pun="${t.id}" title="Send back to the task list">Remove</button></div>`}
@@ -699,12 +712,21 @@ const Google=(()=>{
   }
 
   /* --- Calendar --- */
+  function eventTitle(b){
+    const ts=blockTasks(b.id);
+    if(!ts.length)return catName(b.categoryId);
+    const open=ts.filter(t=>!t.done),done=ts.filter(t=>t.done);
+    const parts=[...open.map(t=>t.title),...done.map(t=>"✓ "+t.title)];
+    let title=parts.join(" · ");
+    if(title.length>240)title=title.slice(0,237).replace(/\s+\S*$/,"")+"…";
+    return title;
+  }
   function eventBody(b){
     const ts=blockTasks(b.id);const c=S.cats.get(b.categoryId);
-    const lines=ts.length?ts.map(t=>(t.done?"✓ ":"• ")+t.title).join("\n"):"No tasks assigned yet.";
-    return {summary:catName(b.categoryId),description:lines+"\n\nPlanned in Capacity Planner",
+    const lines=ts.length?ts.map(t=>{const p=S.projects.get(t.projectId);return (t.done?"✓ ":"• ")+t.title+(p?"  ("+p.name+")":"")}).join("\n"):"No tasks assigned yet.";
+    return {summary:eventTitle(b),description:catName(b.categoryId)+" block · "+fmt(b.start)+"–"+fmt(b.end)+"\n\n"+lines+"\n\nPlanned in Capacity Planner",
       start:{dateTime:b.date+"T"+fmt(b.start)+":00",timeZone:TZ},end:{dateTime:b.date+"T"+fmt(b.end)+":00",timeZone:TZ},
-      colorId:(c&&c.gcalColor)||"8",reminders:{useDefault:false},extendedProperties:{private:{cpBlock:b.id}}};
+      colorId:(c&&GCOLORS[c.gcalColor]?String(c.gcalColor):"8"),reminders:{useDefault:false},extendedProperties:{private:{cpBlock:b.id,cpCategory:b.categoryId}}};
   }
   const hashOf=b=>hash(JSON.stringify(eventBody(b)));
   const pushWindowStart=()=>keyOf(addDays(mondayOf(new Date()),-7));
