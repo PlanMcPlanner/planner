@@ -43,6 +43,7 @@ button{cursor:pointer}
 .app{height:100%;display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 .top{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
 .brand{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:-.01em;margin:0;white-space:nowrap}
+.ver{font-family:var(--f-mono);font-weight:400;font-size:11px;letter-spacing:.02em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:1px 5px;vertical-align:middle}
 .weeknav{display:flex;align-items:center;gap:6px}
 .btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px;line-height:1.1}
 .btn:hover{background:var(--surface-2)}
@@ -228,7 +229,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 <div class="app" id="app">
   <header class="top">
     <button class="btn" id="tasksBtn" aria-controls="side">Tasks</button>
-    <h1 class="brand">Capacity Planner</h1>
+    <h1 class="brand">Capacity Planner <span class="ver" id="ver" title="App version"></span></h1>
     <div class="weeknav">
       <button class="btn icon" id="prevW" aria-label="Previous week">‹</button>
       <button class="btn" id="todayW">This week</button>
@@ -261,6 +262,8 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 (function(){
 "use strict";
 /* ================= constants & helpers ================= */
+// App version: bump this (and VERSION in sw.js) with every update you upload.
+const APP_VERSION="3";
 const START=7*60, END=22*60, SNAP=15, PXM=1;
 const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -724,7 +727,7 @@ const Google=(()=>{
   function eventBody(b){
     const ts=blockTasks(b.id);const c=S.cats.get(b.categoryId);
     const lines=ts.length?ts.map(t=>{const p=S.projects.get(t.projectId);return (t.done?"✓ ":"• ")+t.title+(p?"  ("+p.name+")":"")}).join("\n"):"No tasks assigned yet.";
-    return {summary:eventTitle(b),description:catName(b.categoryId)+" block · "+fmt(b.start)+"–"+fmt(b.end)+"\n\n"+lines+"\n\nPlanned in Capacity Planner",
+    return {summary:eventTitle(b),description:catName(b.categoryId)+" block · "+fmt(b.start)+"–"+fmt(b.end)+"\n\n"+lines+"\n\nPlanned in Capacity Planner v"+APP_VERSION,
       start:{dateTime:b.date+"T"+fmt(b.start)+":00",timeZone:TZ},end:{dateTime:b.date+"T"+fmt(b.end)+":00",timeZone:TZ},
       colorId:(c&&GCOLORS[c.gcalColor]?String(c.gcalColor):"8"),reminders:{useDefault:false},extendedProperties:{private:{cpBlock:b.id,cpCategory:b.categoryId}}};
   }
@@ -886,7 +889,8 @@ function renderSettings(){
     if(bi.err)h+=`<p class="note err">${esc(bi.err)}</p>`;
   } else h+=`<p class="note">Automatic folder backups need Edge or Chrome on a computer. On this device, use export and import.</p>`;
   h+=`<div class="row" style="margin-top:10px"><button class="btn" data-sa="export">Export file</button><button class="btn" data-sa="import">Import file</button></div>
-  <p class="note">Importing merges: the newest version of each item wins, nothing is wiped.</p>`;
+  <p class="note">Importing merges: the newest version of each item wins, nothing is wiped.</p>
+  <div class="pn-sec">About</div><p class="note">Capacity Planner version <b class="mono">${APP_VERSION}</b>. Google Calendar events end with the version that last wrote them.</p>`;
   el.innerHTML=h;el.hidden=false;
   if(keep){const n=document.getElementById(keep);if(n){n.focus();if(keepVal!=null)n.value=keepVal}}
 }
@@ -928,6 +932,7 @@ window.addEventListener("online",()=>Google.run());
 window.addEventListener("storage",e=>{if(e.key==="cp.lastSave")IDB.get("records").then(list=>{if(list){merge(list);changed(true)}})});
 
 async function boot(){
+  $("#ver").textContent="v"+APP_VERSION;
   await IDB.open();
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   const list=await IDB.get("records");
